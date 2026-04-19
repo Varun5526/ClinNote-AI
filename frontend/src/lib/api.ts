@@ -125,3 +125,68 @@ export async function fetchPatientDashboard(id: string): Promise<PatientDashboar
 export function getSSEUrl(patientId: string): string {
   return `${API_BASE}/api/patient/${patientId}/stream`;
 }
+
+// ── Physician Approval Workflow ─────────────────────────────────────
+
+export interface ClinicalNoteResponse {
+  id: number;
+  patient_id: string;
+  subjective: string;
+  objective: string;
+  assessment: string;
+  plan: string;
+  icd10_codes: string[];
+  summary: string;
+  status: "draft" | "in_review" | "approved" | "amended";
+  approved_by: string | null;
+  approved_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SOAPApprovalPayload {
+  subjective: string;
+  objective: string;
+  assessment: string;
+  plan: string;
+  icd10_codes: string[];
+  summary: string;
+  approved_by?: string;
+}
+
+export async function saveSOAPNote(
+  patientId: string,
+  payload: SOAPApprovalPayload
+): Promise<ClinicalNoteResponse> {
+  const res = await fetch(`${API_BASE}/api/patient/${patientId}/soap/save`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error("Failed to save SOAP note");
+  return res.json();
+}
+
+export async function approveSOAPNote(
+  patientId: string,
+  payload: SOAPApprovalPayload
+): Promise<ClinicalNoteResponse> {
+  const res = await fetch(`${API_BASE}/api/patient/${patientId}/soap/approve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error("Failed to approve SOAP note");
+  return res.json();
+}
+
+export async function fetchSavedNotes(
+  patientId: string
+): Promise<ClinicalNoteResponse[]> {
+  const res = await fetch(`${API_BASE}/api/patient/${patientId}/notes`, {
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("Failed to fetch notes");
+  return res.json();
+}

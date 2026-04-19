@@ -8,6 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
+from app.schemas import SOAPApprovalRequest, ClinicalNoteResponse
+from app.db.models import Base, ClinicalNote
+from app.db.session import sync_engine, get_sync_session as _get_session
+
 from app.agents.graph import run_pipeline, build_dashboard_response
 
 # ── Custom JSON encoder for dates ────────────────────────────────────
@@ -32,6 +36,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ── Auto-create tables on startup ────────────────────────────────────
+@app.on_event("startup")
+def create_tables():
+    Base.metadata.create_all(bind=sync_engine)
 
 
 # ── Health Check ─────────────────────────────────────────────────────
@@ -201,6 +211,143 @@ async def stream_patient_analysis(patient_id: str):
         }
 
     return EventSourceResponse(event_generator())
+
+
+# ── SOAP Note: Save Draft ────────────────────────────────────────────
+@app.post("/api/patient/{patient_id}/soap/save")
+async def save_soap_draft(patient_id: str, payload: SOAPApprovalRequest):
+    """Save or update a SOAP note draft for a patient."""
+    session = _get_session()
+    try:
+        # Look for an existing non-approved note
+        existing = (
+            session.query(ClinicalNote)
+            .filter(ClinicalNote.patient_id == patient_id.upper())
+            .filter(ClinicalNote.status.in_(["draft", "in_review"]))
+            .first()
+        )
+
+        if existing:
+            existing.subjective = payload.subjective
+            existing.objective = payload.objective
+            existing.assessment = payload.assessment
+            existing.plan = payload.plan
+            existing.icd10_codes = payload.icd10_codes
+            existing.summary = payload.summary
+            existing.status = "in_review"
+            existing.version += 1
+            existing.updated_at = datetime.utcnow()
+            session.commit()
+            session.refresh(existing)
+            note = existing
+        else:
+            note = ClinicalNote(
+                patient_id=patient_id.upper(),
+                subjective=payload.subjective,
+                objective=payload.objective,
+                assessment=payload.assessment,
+                plan=payload.plan,
+                icd10_codes=payload.icd10_codes,
+                summary=payload.summary,
+                status="in_review",
+            )
+            session.add(note)
+            session.commit()
+            session.refresh(note)
+
+        return _note_to_response(note)
+    finally:
+        session.close()
+
+
+# ── SOAP Note: Approve & Sign ────────────────────────────────────────
+@app.post("/api/patient/{patient_id}/soap/approve")
+async def approve_soap_note(patient_id: str, payload: SOAPApprovalRequest):
+    """Approve and digitally sign a SOAP note."""
+    session = _get_session()
+    try:
+        # Save final content first, then approve
+        existing = (
+            session.query(ClinicalNote)
+            .filter(ClinicalNote.patient_id == patient_id.upper())
+            .filter(ClinicalNote.status.in_(["draft", "in_review"]))
+            .first()
+        )
+
+        now = datetime.utcnow()
+
+        if existing:
+            existing.subjective = payload.subjective
+            existing.objective = payload.objective
+            existing.assessment = payload.assessment
+            existing.plan = payload.plan
+            existing.icd10_codes = payload.icd10_codes
+            existing.summary = payload.summary
+            existing.status = "approved"
+            existing.approved_by = payload.approved_by
+            existing.approved_at = now
+            existing.version += 1
+            existing.updated_at = now
+            session.commit()
+            session.refresh(existing)
+            note = existing
+        else:
+            note = ClinicalNote(
+                patient_id=patient_id.upper(),
+                subjective=payload.subjective,
+                objective=payload.objective,
+                assessment=payload.assessment,
+                plan=payload.plan,
+                icd10_codes=payload.icd10_codes,
+                summary=payload.summary,
+                status="approved",
+                approved_by=payload.approved_by,
+                approved_at=now,
+            )
+            session.add(note)
+            session.commit()
+            session.refresh(note)
+
+        return _note_to_response(note)
+    finally:
+        session.close()
+
+
+# ── SOAP Note: Get Saved Notes ───────────────────────────────────────
+@app.get("/api/patient/{patient_id}/notes")
+async def get_patient_notes(patient_id: str):
+    """Retrieve all saved clinical notes for a patient."""
+    session = _get_session()
+    try:
+        notes = (
+            session.query(ClinicalNote)
+            .filter(ClinicalNote.patient_id == patient_id.upper())
+            .order_by(ClinicalNote.updated_at.desc())
+            .all()
+        )
+        return [_note_to_response(n) for n in notes]
+    finally:
+        session.close()
+
+
+def _note_to_response(note: ClinicalNote) -> dict:
+    """Convert a ClinicalNote ORM object to a response dict."""
+    return {
+        "id": note.id,
+        "patient_id": note.patient_id,
+        "subjective": note.subjective or "",
+        "objective": note.objective or "",
+        "assessment": note.assessment or "",
+        "plan": note.plan or "",
+        "icd10_codes": note.icd10_codes or [],
+        "summary": note.summary or "",
+        "status": note.status,
+        "approved_by": note.approved_by,
+        "approved_at": note.approved_at.isoformat() if note.approved_at else None,
+        "version": note.version,
+        "created_at": note.created_at.isoformat() if note.created_at else None,
+        "updated_at": note.updated_at.isoformat() if note.updated_at else None,
+    }
 
 
 def _calc_age(dob) -> int:

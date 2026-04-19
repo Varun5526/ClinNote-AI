@@ -238,7 +238,7 @@ export default function DashboardPage() {
         {/* ── Bottom Row: SOAP | Audit + ICD-10 ────── */}
         <div className="dashboard-grid dashboard-grid--bottom animate-in animate-in--delay-3" style={{ marginTop: 20 }}>
           {soapNote ? (
-            <SOAPNoteView soapNote={soapNote} />
+            <SOAPNoteView soapNote={soapNote} patientId={patientId} />
           ) : loading ? (
             <SkeletonLoader type="card" />
           ) : null}

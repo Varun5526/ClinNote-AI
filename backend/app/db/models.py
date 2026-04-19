@@ -31,6 +31,7 @@ class Patient(Base):
     visits = relationship("Visit", back_populates="patient", order_by="Visit.visit_date.desc()")
     labs = relationship("Lab", back_populates="patient", order_by="Lab.test_date.desc()")
     medications = relationship("Medication", back_populates="patient")
+    clinical_notes = relationship("ClinicalNote", back_populates="patient", order_by="ClinicalNote.updated_at.desc()")
 
 
 class Visit(Base):
@@ -87,3 +88,25 @@ class Medication(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     patient = relationship("Patient", back_populates="medications")
+
+
+class ClinicalNote(Base):
+    """Persisted SOAP notes with physician approval workflow."""
+    __tablename__ = "clinical_notes"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    patient_id = Column(String(10), ForeignKey("patients.id"), nullable=False)
+    subjective = Column(Text, default="")
+    objective = Column(Text, default="")
+    assessment = Column(Text, default="")
+    plan = Column(Text, default="")
+    icd10_codes = Column(JSON, default=list)
+    summary = Column(Text, default="")
+    status = Column(String(20), default="draft")  # draft | in_review | approved | amended
+    approved_by = Column(String(100))
+    approved_at = Column(DateTime)
+    version = Column(Integer, default=1)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    patient = relationship("Patient", back_populates="clinical_notes")

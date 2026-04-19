@@ -111,3 +111,33 @@ class PatientDashboard(BaseModel):
     soap_note: Optional[SOAPNote] = None
     confidence: Optional[ConfidenceScore] = None
     audit_trail: list[AuditEntry] = Field(default_factory=list)
+
+
+# ── SOAP Approval Workflow ──────────────────────────────────────────
+class SOAPApprovalRequest(BaseModel):
+    """Payload for saving or approving a SOAP note."""
+    subjective: str = ""
+    objective: str = ""
+    assessment: str = ""
+    plan: str = ""
+    icd10_codes: list[str] = Field(default_factory=list)
+    summary: str = ""
+    approved_by: str = "Dr. Anand Sharma"
+
+
+class ClinicalNoteResponse(BaseModel):
+    """Response schema for persisted clinical notes."""
+    id: int
+    patient_id: str
+    subjective: str
+    objective: str
+    assessment: str
+    plan: str
+    icd10_codes: list[str] = Field(default_factory=list)
+    summary: str = ""
+    status: str  # draft | in_review | approved | amended
+    approved_by: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    version: int = 1
+    created_at: datetime
+    updated_at: datetime
